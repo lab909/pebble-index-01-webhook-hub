@@ -333,21 +333,18 @@ with tempfile.TemporaryDirectory(prefix='pebble-http-') as directory:
             assert request([])[1] == 405
             assert (project / 'logs/webhook.log').read_bytes() != before_log
             assert not todoist.requests, 'Disabled Todoist must not make API requests'
-            month = datetime.now(timezone.utc).strftime('%B %Y')
-            # Same name under another parent must not be reused.
-            todoist.projects.append({'id': 'wrong-parent', 'name': month, 'parent_id': 'other-parent'})
-            todoist.projects.append({'id': 'archived-month', 'name': month, 'parent_id': 'parent-123', 'is_archived': True})
             configure(False, False, debug=True, save_todoist=True)
             recordings_before = list((project / 'recordings').iterdir())
             body, status = upload(debug=True)
             assert status == 200 and body['todoistSaved'] and not body['saved'] and not body['emailSent'], body
-            monthly = todoist.projects[-1]
-            assert monthly['name'] == month and monthly['parent_id'] == 'parent-123'
-            assert body['todoistProjectId'] == monthly['id']
+            assert body['todoistProjectId'] == 'parent-123'
             task = todoist.tasks[-1]
-            assert task['content'] == 'HTTP test' and task['project_id'] == monthly['id']
+            assert task['content'] == 'HTTP test' and task['project_id'] == 'parent-123'
+            assert todoist.requests == [('POST', f'/api/v1/{endpoint}')
+                                        for endpoint in ['tasks', 'uploads', 'comments', 'uploads', 'comments']]
             assert all(not key.startswith('due') for key in task), task
             assert [upload['file_name'] for upload in todoist.uploads[-2:]] == ['audio.m4a', 'info.txt']
+            assert all(upload['project_id'] == 'parent-123' for upload in todoist.uploads[-2:])
             assert todoist.uploads[-2]['data'] == sample.read_bytes()
             assert todoist.uploads[-2]['file_type'] == 'audio/mp4'
             info = json.loads(todoist.uploads[-1]['data'])
@@ -356,28 +353,15 @@ with tempfile.TemporaryDirectory(prefix='pebble-http-') as directory:
             assert all(comment['task_id'] == task['id'] for comment in todoist.comments[-2:])
             assert 'folder' not in body and list((project / 'recordings').iterdir()) == recordings_before
 
-            # Reuse the current month, including across paginated results and old recordings.
-            project_count = len(todoist.projects)
+            # Text-only notes with old recording timestamps use the same configured project.
+            requests_before = len(todoist.requests)
             body, status = request(['-H', 'Authorization: Bearer local-test-token',
                                     '-F', 'recordedAt=0', '-F', 'transcription=Old note'], debug=True)
-            assert status == 200 and body['todoistProjectId'] == monthly['id']
-            assert len(todoist.projects) == project_count
+            assert status == 200 and body['todoistProjectId'] == 'parent-123'
+            assert todoist.tasks[-1]['project_id'] == 'parent-123'
             assert todoist.uploads[-1]['file_name'] == 'info.txt'
-            assert any('cursor=1' in path for method, path in todoist.requests if method == 'GET')
-
-            # The receipt month uses APP_TIMEZONE rather than the note's recordedAt value.
-            fixture = project / 'month-boundary.php'
-            fixture.write_text('''<?php
-require __DIR__ . '/vendor/autoload.php';
-$note = new Pebble\\Note\\Note('Timezone boundary test',
-    ['transcription' => 'Timezone boundary test'], new DateTimeImmutable('2026-04-01T00:30:00+00:00'),
-    new DateTimeImmutable('@0'), new DateTimeZone('America/Los_Angeles'), []);
-$service = new Pebble\\Services\\TodoistService(new Pebble\\Services\\TodoistClient(
-    'TOKEN', 'API_URL'), 'parent-123', new DateTimeZone('America/Los_Angeles'));
-echo json_encode($service->save($note));
-'''.replace('TOKEN', TODOIST_TOKEN).replace('API_URL', todoist.url))
-            subprocess.run([os.environ.get('PHP_BINARY', 'php'), str(fixture)], check=True, capture_output=True)
-            assert todoist.projects[-1]['name'] == 'March 2026'
+            assert todoist.requests[requests_before:] == [('POST', f'/api/v1/{endpoint}')
+                                                          for endpoint in ['tasks', 'uploads', 'comments']]
 
             # Every storage/mail combination works with Todoist enabled.
             for store, mail, enabled, flags in FEATURE_COMBINATIONS[4:]:
@@ -441,7 +425,7 @@ echo json_encode($service->save($note));
                 assert 'ok' not in body
                 assert len(todoist.tasks) == tasks_before + 1
                 assert body['todoistTaskId'] == todoist.tasks[-1]['id']
-                assert body['todoistProjectId'] == monthly['id']
+                assert body['todoistProjectId'] == 'parent-123'
                 completed = 1 if failed_stage in ['info.txt', 'info-comment'] else 0
                 assert body['todoistDebug']['commentsCreated'] == completed
                 assert len(todoist.comments) == comments_before + completed
@@ -460,9 +444,11 @@ echo json_encode($service->save($note));
             body, status = upload(debug=True)
             assert status == 502 and body['emailSent'] and not body['todoistSaved']
             assert '429' in body['todoistDebug']['message'] and 'todoistTaskId' not in body
-            todoist.fail = 'projects'
+            todoist.fail = 'project-access'
             body, status = upload(debug=True)
-            assert status == 502 and '403' in body['todoistDebug']['message']
+            assert status == 502 and body['emailSent'] and not body['todoistSaved']
+            assert '403' in body['todoistDebug']['message'] and 'todoistTaskId' not in body
+            assert body['todoistDebug']['stage'] == 'task creation'
 
             # Production mode logs sanitized failures and sends an empty response.
             configure(False, False, save_todoist=True)
@@ -489,7 +475,7 @@ echo json_encode($service->save($note));
             with (project / '.env').open('a') as env:
                 env.write("SAVE_TO_TODOIST='typo'\n")
             assert upload(debug=True)[1] == 500
-            print('HTTP checks passed: debug JSON errors without logging; silent errors and private logs; all eight destination combinations, disabled credentials, storage abort policy, metadata, attachments, validation, and SMTP failures; Todoist project reuse, tasks, uploads, and partial failures.')
+            print('HTTP checks passed: debug JSON errors without logging; silent errors and private logs; all eight destination combinations, disabled credentials, storage abort policy, metadata, attachments, validation, and SMTP failures; direct Todoist project routing, tasks, uploads, and partial failures.')
         finally:
             server.terminate()
             server.wait(timeout=5)

@@ -206,7 +206,7 @@ final class Bootstrap
         $registry = $this->prepareOperations($config, [
             'local_storage' => fn () => new LocalStorageFactory($config->storage, $config->timezone),
             'email' => fn () => new EmailFactory($config->email, $diagnostics),
-            'todoist' => fn () => new TodoistFactory($config->todoist, $config->timezone, $diagnostics, $this->todoistClientFactory),
+            'todoist' => fn () => new TodoistFactory($config->todoist, $diagnostics, $this->todoistClientFactory),
         ], $dependencies);
         return new BootstrappedServices($config, $registry, new OperationRunner($registry, $dependencies->logger),
             new OutcomeRecorder($dependencies->logger));

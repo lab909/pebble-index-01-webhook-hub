@@ -11,7 +11,7 @@ The hub currently supports three destinations:
 | --- | --- | --- |
 | Local directory | A timestamped folder containing `audio.m4a` when provided and `info.txt` with POST fields and selected request metadata. | `STORE_TO_FOLDER=true` / `false` |
 | Email through SMTP | The transcription as the email body, with `info.txt` and any audio attached. | `FORWARD_TO_MAIL=true` / `false` |
-| Todoist | A task containing the transcription in a monthly subproject, with audio and `info.txt` attached to separate task comments. No due date is set. | `SAVE_TO_TODOIST=true` / `false` |
+| Todoist | A task containing the transcription in `TODOIST_PARENT_PROJECT`, with audio and `info.txt` attached to separate task comments. No due date is set. | `SAVE_TO_TODOIST=true` / `false` |
 
 Every destination is optional. Enable any combination, including Todoist or
 email without local storage. Credentials and destination-specific settings are
@@ -106,7 +106,7 @@ autoloaded by Composer under the `Pebble\` namespace:
 - `src/Operation/OutcomeRecorder.php`: observes storage/email results and writes mail status independently of delivery.
 - `src/Services/RecordingMailer.php`: builds and sends emails through Symfony Mailer.
 - `src/Services/TodoistClient.php`: calls the Todoist API and uploads files.
-- `src/Services/TodoistService.php`: finds or creates monthly projects, then creates tasks and attachment comments.
+- `src/Services/TodoistService.php` creates tasks in the configured project and adds attachment comments.
 - `src/Exception/TodoistException.php`: preserves partial task IDs and failure stages.
 - `src/Http/`: request and JSON response classes.
 - `src/Note/`: immutable note data and audio assets with explicit ownership.
@@ -150,17 +150,9 @@ project ID from Todoist's API, which can contain letters as well as digits.
 This uses API-token authentication rather than OAuth and the
 [Todoist API v1](https://developer.todoist.com/api/v1/).
 
-On each valid webhook, the service searches all active projects, following
-pagination, for a child of `TODOIST_PARENT_PROJECT` named for the receipt month
-in `APP_TIMEZONE` (for example, `April 2026`). It creates that child on first use
-and reuses it for subsequent requests. No scheduler is needed. The note's
-`recordedAt` timestamp does not determine the project month. Project lookup and
-creation are serialized across PHP workers on the same server using a lock in
-the system temporary directory. Multiple servers do not share that lock.
-
-Each request creates a new task with the full transcription as `content` and
-no due date. A non-empty string transcription is required when Todoist is
-enabled; missing or invalid transcription returns HTTP 400 before any storage,
+Each valid webhook creates a new task directly in `TODOIST_PARENT_PROJECT`
+with the full transcription as `content` and no due date. When Todoist is
+enabled, missing or invalid transcription returns HTTP 400 before any storage,
 email, or API calls. The service uploads `audio.m4a` when present and `info.txt`
 to Todoist. Each file is attached to its own task comment because the API accepts
 one attachment per comment. With local storage disabled, audio comes directly
@@ -358,6 +350,6 @@ Invalid tokens should return HTTP 401 without saving or sending anything.
 
 The regression checks use temporary storage and test mailers. HTTP checks require
 Python 3 and OpenSSL and use local SMTP and Todoist API stubs. They cover
-feature switches, validation, file cleanup, attachments, SMTP failures, monthly
-project pagination/reuse, timezone boundaries, and partial Todoist failures.
+feature switches, validation, file cleanup, attachments, SMTP failures, direct
+Todoist project routing, and partial Todoist failures.
 Live Todoist delivery still needs to be verified with your configured account.

@@ -19,7 +19,6 @@ TOKEN = 'todoist-test-secret'
 class TodoistStub:
     def __init__(self):
         self.requests = []
-        self.projects = []
         self.tasks = []
         self.uploads = []
         self.comments = []
@@ -37,19 +36,8 @@ class TodoistStub:
                 self.wfile.write(json.dumps(data).encode())
 
             def do_GET(self):
-                from urllib.parse import urlparse, parse_qs
-                parsed = urlparse(self.path)
                 stub.requests.append(('GET', self.path))
-                if self.headers.get('Authorization') != f'Bearer {TOKEN}':
-                    return self.reply(401, {'error': 'Invalid API token'})
-                if stub.fail == 'projects':
-                    return self.reply(403, {'error': f'Forbidden for {TOKEN}'})
-                assert parsed.path == '/api/v1/projects', self.path
-                # Force pagination so a matching project can be on a later page.
-                index = int(parse_qs(parsed.query).get('cursor', ['0'])[0])
-                projects = stub.projects[index:index + 1]
-                cursor = str(index + 1) if index + 1 < len(stub.projects) else None
-                self.reply(200, {'results': projects, 'next_cursor': cursor})
+                self.reply(404, {'error': 'Unexpected endpoint'})
 
             def do_POST(self):
                 stub.requests.append(('POST', self.path))
@@ -73,13 +61,11 @@ class TodoistStub:
                                            'file_size': len(upload['data']), 'resource_type': 'file',
                                            'upload_state': 'completed'})
                 data = json.loads(body)
-                if self.path == '/api/v1/projects':
-                    project = dict(data, id=f'project-{len(stub.projects)}')
-                    stub.projects.append(project)
-                    return self.reply(200, project)
                 if self.path == '/api/v1/tasks':
                     if stub.fail == 'tasks':
                         return self.reply(429, {'error': f'Rate limited for {TOKEN}'})
+                    if stub.fail == 'project-access':
+                        return self.reply(403, {'error': f'Project access denied for {TOKEN}'})
                     task = dict(data, id=f'task-{len(stub.tasks)}')
                     stub.tasks.append(task)
                     return self.reply(200, task)

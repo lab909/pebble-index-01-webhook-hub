@@ -109,7 +109,7 @@ Verify these outcomes against the chosen switches:
 - HTTP 200 JSON, generated X-Request-Id, and per-operation success.
 - Local folder has audio.m4a when provided and info.txt with expected fields.
 - Note email has transcription-only body, metadata attachment, and optional audio.
-- Todoist task is in the correct monthly child project, has transcription as content,
+- Todoist task is in `TODOIST_PARENT_PROJECT`, has transcription as content,
   audio and info.txt in comments, and no due date.
 - A non-POST request returns 405; missing/wrong token returns 401; errors have empty
   bodies in production and these rejections create no delivery or operator alerts.

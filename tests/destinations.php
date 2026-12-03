@@ -115,7 +115,7 @@ try {
         ['STORE_TO_FOLDER' => true, 'FORWARD_TO_MAIL' => true, 'SAVE_TO_TODOIST' => true], [
             'local_storage' => new LocalStorageFactory($config->storage, $config->timezone),
             'email' => new EmailFactory($config->email, new SmtpDiagnostics($todoistValues), static fn () => $mailer),
-            'todoist' => new TodoistFactory($config->todoist, $config->timezone, new SmtpDiagnostics($todoistValues)),
+            'todoist' => new TodoistFactory($config->todoist, new SmtpDiagnostics($todoistValues)),
         ], $dependencies);
     $missing = (new NoteFactory($config->timezone))->fromRequest(new Request([], ['recordedAt' => '0'], []));
     $before = glob($root . '/recordings/*');

@@ -128,7 +128,7 @@ The storage adapter returns folder, folder name, and saved audio path in result
 outputs; it never replaces the input note. Its failures remain HTTP 500 and abort
 later operations. Email preserves the transcription-only body and audio/metadata
 attachments; failures remain HTTP 502 with detailed redacted SMTP diagnostics only
-in debug mode. Todoist owns its transcription preflight, monthly project behavior,
+in debug mode. Todoist owns its transcription preflight, direct project routing,
 and attachment handling; partial failures retain project/task IDs, comment count,
 and sanitized stage information.
 
